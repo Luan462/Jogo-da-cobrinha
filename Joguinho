@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Jogo da Cobrinha com Pets</title>
+  <style>
+    body {
+      margin: 0;
+      background-color: #111;
+      color: #fff;
+      font-family: sans-serif;
+      text-align: center;
+    }
+    canvas {
+      background: #222;
+      display: block;
+      margin: 10px auto;
+      border: 2px solid #fff;
+    }
+    button {
+      padding: 10px 20px;
+      margin: 5px;
+      font-size: 18px;
+      border: none;
+      border-radius: 5px;
+      background: #444;
+      color: #fff;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    button:hover {
+      background: #666;
+    }
+    #controls {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+      margin-bottom: 15px; /* Espaço abaixo dos botões de seta */
+    }
+    #controls button {
+      width: 60px;
+      height: 60px;
+      font-size: 24px;
+    }
+    
+    /* ANIMAÇÕES DE TELA */
+    .screen {
+      opacity: 0;
+      transform: translateY(20px);
+      pointer-events: none;
+      transition: all 0.4s ease;
+    }
+    .screen.active {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+    
+    #store, #egg {
+      margin-top: 20px;
+    }
+
+    /* INVENTÁRIO DE PETS */
+    #petInventory {
+      background: #222;
+      margin: 20px auto;
+      max-width: 420px;
+      padding: 10px;
+      border-radius: 8px;
+      border: 2px solid #555;
+      text-align: center;
+    }
+    #petInventory h3 {
+      margin-top: 0;
+      margin-bottom: 10px;
+    }
+    .petItem {
+      display: inline-block;
+      margin: 10px;
+      cursor: pointer;
+      border: 2px solid transparent;
+      border-radius: 8px;
+      padding: 5px;
+      width: 80px;
+      position: relative;
+      user-select: none;
+      transition: border-color 0.3s;
+    }
+    .petItem.equipped {
+      border-color: #0f0;
+      background-color: #14441455;
+    }
+    .petItem img {
+      width: 64px;
+      display: block;
+      margin: 0 auto 5px auto;
+    }
+    .petCheckmark {
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      width: 18px;
+      height: 18px;
+      background: #0f0;
+      border-radius: 50%;
+      color: #000;
+      font-weight: bold;
+      line-height: 18px;
+      font-size: 14px;
+      display: none;
+    }
+    .petItem.equipped .petCheckmark {
+      display: block;
+    }
+    #equipBestBtn {
+      margin-top: 10px;
+      background-color: #0a0;
+      font-weight: bold;
+    }
+
+    #mainButtons {
+      margin-bottom: 30px; /* Espaço abaixo dos botões principais */
+    }
+  </style>
+</head>
+<body>
+
+<h1>🐍 Jogo da Cobrinha</h1>
+<canvas id="game" width="400" height="400"></canvas>
+
+<!-- Botões das setas - ficam acima -->
+<div id="controls" class="screen active">
+  <button onclick="setDirection('LEFT')">⬅️</button>
+  <button onclick="setDirection('UP')">⬆️</button>
+  <button onclick="setDirection('DOWN')">⬇️</button>
+  <button onclick="setDirection('RIGHT')">➡️</button>
+</div>
+
+<!-- Botões principais: Loja, Ovo, Inventário -->
+<div id="hud" class="screen active" style="margin-bottom: 20px;">
+  <p>💰 Dinheiro: <span id="money">0</span></p>
+  <p>🔥 Renascimentos: <span id="rebirths">0</span></p>
+  <p>🐾 Pets Equipados: <span id="equippedCount">0</span> / 3</p>
+  <p>🌟 Prestígio: <span id="prestigeCount">0</span></p>
+  <button onclick="toggleStore()">🛒 Loja</button>
+  <button onclick="toggleEgg()">🐣 Ovo Surpresa</button>
+  <button onclick="togglePetInventory()">🎒 Inventário</button>
+</div>
+
+<!-- Inventário de pets -->
+<div id="petInventory" class="screen">
+  <h3>Inventário de Pets (Limite: 3 Equipados)</h3>
+  <div id="petsContainer"></div>
+  <button id="equipBestBtn">Equip Best</button>
+  <br>
+  <button onclick="togglePetInventory()" style="margin-top: 10px; background:#f44336; color:white; border:none; padding: 8px 14px; border-radius: 5px; cursor: pointer;">Fechar Inventário</button>
+</div>
+
+<div id="store" class="screen">
+  <h2>Loja de Renascimentos</h2>
+  <p>Compre renascimentos para ganhar mais dinheiro por maçã!</p>
+  <button onclick="buyRebirth()">Comprar Renascimento (<span id="rebirthCost">2500</span>)</button>
+  <br><br>
+  <button onclick="toggleStore()">Voltar ao jogo</button>
+</div>
+
+<div id="egg" class="screen">
+  <h2>🐣 Ovo Misterioso</h2>
+  <p>Abra o ovo e descubra qual pet você vai ganhar!</p>
+  <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/e/e1/Egg.svg/240px-Egg.svg.png" width="100" alt="ovo" />
+  <br><br>
+  <button onclick="openEgg()">Abrir (💸 50)</button>
+  <br><br>
+  <button onclick="toggleEgg()">Voltar ao jogo</button>
+</div>
+
+<script>
+  // --- LÓGICA PARA NOVO JOGADOR: ZERAR PROGRESSO NA PRIMEIRA VEZ ---
+  const isNewPlayer = localStorage.getItem("hasPlayedBefore") !== "true";
+  if (isNewPlayer) {
+    localStorage.removeItem("money");
+    localStorage.removeItem("rebirths");
+    localStorage.removeItem("petInventory");
+    localStorage.removeItem("petsEquipped");
+    localStorage.removeItem("prestige");
+    localStorage.setItem("hasPlayedBefore", "true");
+  }
+
+  // --- VARIÁVEIS PRINCIPAIS ---
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+  const box = 20;
+  const rows = canvas.height / box;
+  const cols = canvas.width / box;
+
+  let snake = [{ x: 10 * box, y: 10 * box }];
+  let direction = "RIGHT";
+  let apple = spawnApple();
+
+  let money = parseInt(localStorage.getItem("money")) || 0;
+  let rebirths = parseInt(localStorage.getItem("rebirths")) || 0;
+  let petInventory = JSON.parse(localStorage.getItem("petInventory")) || [];
+  let petsEquipped = JSON.parse(localStorage.getItem("petsEquipped")) || [];
+  let prestige = parseInt(localStorage.getItem("prestige")) || 0;
+
+  // --- ELEMENTOS DE UI ---
+  const moneyDisplay = document.getElementById("money");
+  const rebirthDisplay = document.getElementById("rebirths");
+  const rebirthCostDisplay = document.getElementById("rebirthCost");
+  const equippedCountDisplay = document.getElementById("equippedCount");
+  const prestigeDisplay = document.getElementById("prestigeCount");
+  const petsContainer = document.getElementById("petsContainer");
+
+  const hud = document.getElementById("hud");
+  const controls = document.getElementById("controls");
+  const store = document.getElementById("store");
+  const egg = document.getElementById("egg");
+  const petInventoryDiv = document.getElementById("petInventory");
+  const equipBestBtn = document.getElementById("equipBestBtn");
+
+  // --- CONSTANTES ---
+  const rebirthCosts = [2500, 7500, 50000, 500000];
+
+  const pets = [
+    { name: "Cachorro 🐶", chance: 60, multiplier: 1.5, image: "https://i.imgur.com/uY3GEzl.png" },
+    { name: "Gato 🐱", chance: 30, multiplier: 2, image: "https://i.imgur.com/Vx1vXtf.png" },
+    { name: "Raposa 🦊", chance: 9, multiplier: 5, image: "https://i.imgur.com/3QD5xKz.png" },
+    { name: "Coruja 🦉", chance: 1, multiplier: 10, image: "https://i.imgur.com/wPCkNGw.png" }
+  ];
+
+  const MAX_EQUIPPED = 3;
+  const MAX_PRESTIGE = 500;
+
+  // --- FUNÇÕES DE JOGO ---
+  function spawnApple() {
+    let pos;
+    do {
+      pos = {
+        x: Math.floor(Math.random() * cols) * box,
+        y: Math.floor(Math.random() * rows) * box
+      };
+    } while (snake.some(s => s.x === pos.x && s.y === pos.y));
+    return pos;
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    snake.forEach((seg, i) => {
+      ctx.fillStyle = i === 0 ? "#0f0" : "#0a0";
+      ctx.fillRect(seg.x, seg.y, box, box);
+    });
+    ctx.fillStyle = "red";
+    ctx.fillRect(apple.x, apple.y, box, box);
+
+    let head = { ...snake[0] };
+    if (direction === "LEFT") head.x -= box;
+    if (direction === "RIGHT") head.x += box;
+    if (direction === "UP") head.y -= box;
+    if (direction === "DOWN") head.y += box;
+
+    if (
+      head.x < 0 || head.x >= canvas.width ||
+      head.y < 0 || head.y >= canvas.height ||
+      snake.some(s => s.x === head.x && s.y === head.y)
+    ) {
+      resetSnake();
+      return;
+    }
+
+    snake.unshift(head);
+    if (head.x === apple.x && head.y === apple.y) {
+      money += getAppleValue();
+      saveProgress();
+      updateHUD();
+      apple = spawnApple();
+    } else {
+      snake.pop();
+    }
+  }
+
+  function getAppleValue() {
+    let base = [5, 10, 50, 500][rebirths] || 1000;
+    let multiplier = 1;
+    if (petsEquipped.length > 0) {
+      multiplier = petsEquipped.reduce((acc, petName) => {
+        const pet = pets.find(p => p.name === petName);
+        return pet ? acc + (pet.multiplier - 1) : acc;
+      }, 1);
+    }
+    return Math.floor(base * multiplier);
+  }
+
+  function resetSnake() {
+    snake = [{ x: 10 * box, y: 10 * box }];
+    direction = "RIGHT";
+  }
+
+  function updateHUD() {
+    moneyDisplay.textContent = money;
+    rebirthDisplay.textContent = rebirths;
+    rebirthCostDisplay.textContent = rebirthCosts[rebirths] || "Máximo";
+    equippedCountDisplay.textContent = petsEquipped.length;
+    prestigeDisplay.textContent = prestige;
+    renderPetInventory();
+  }
+
+  function saveProgress() {
+    localStorage.setItem("money", money);
+    localStorage.setItem("rebirths", rebirths);
+    localStorage.setItem("petInventory", JSON.stringify(petInventory));
+    localStorage.setItem("petsEquipped", JSON.stringify(petsEquipped));
+    localStorage.setItem("prestige", prestige);
+  }
+
+  function toggleStore() {
+    store.classList.toggle("active");
+    hud.classList.toggle("active");
+    controls.classList.toggle("active");
+    egg.classList.remove("active");
+  }
+
+  function toggleEgg() {
+    egg.classList.toggle("active");
+    hud.classList.toggle("active");
+    controls.classList.toggle("active");
+    store.classList.remove("active");
+  }
+
+  function togglePetInventory() {
+    const isActive = petInventoryDiv.classList.contains("active");
+
+    if (isActive) {
+      petInventoryDiv.classList.remove("active");
+      hud.classList.add("active");
+      controls.classList.add("active");
+    } else {
+      petInventoryDiv.classList.add("active");
+      hud.classList.remove("active");
+      controls.classList.remove("active");
+      store.classList.remove("active");
+      egg.classList.remove("active");
+    }
+  }
+
+  function buyRebirth() {
+    const maxRebirthIndex = rebirthCosts.length - 1;
+    const cost = rebirthCosts[rebirths];
+
+    if (prestige >= MAX_PRESTIGE) {
+      alert("🎉 Parabéns! Você completou o jogo com 500 prestígios! O jogo será resetado para um novo começo.");
+      resetAllProgress();
+      return;
+    }
+
+    if (rebirths > maxRebirthIndex) {
+      alert("Máximo alcance de renascimentos!");
+      return;
+    }
+
+    if (money >= cost) {
+      money -= cost;
+
+      if (rebirths === maxRebirthIndex) {
+        alert("Você alcançou o último renascimento! Seu progresso será resetado para iniciar um novo prestígio.");
+        prestige++;
+        resetPartialProgress();
+      } else {
+        rebirths++;
+      }
+
+      saveProgress();
+      updateHUD();
+      alert(`Você renasceu ${rebirths}x. Prestígio: ${prestige}`);
+    } else {
+      alert("Dinheiro insuficiente!");
+    }
+  }
+
+  function resetAllProgress() {
+    money = 0;
+    rebirths = 0;
+    petInventory = [];
+    petsEquipped = [];
+    prestige = 0;
+    saveProgress();
+    updateHUD();
+  }
+
+  function resetPartialProgress() {
+    money = 0;
+    rebirths = 0;
+    petInventory = [];
+    petsEquipped = [];
+    saveProgress();
+    updateHUD();
+  }
+
+  function openEgg() {
+    if (money < 50) {
+      alert("Você precisa de 50 moedas para abrir o ovo!");
+      return;
+    }
+    money -= 50;
+    const rand = Math.random() * 100;
+    let cumulative = 0;
+    let petWon = pets[pets.length - 1];
+    for (const pet of pets) {
+      cumulative += pet.chance;
+      if (rand <= cumulative) {
+        petWon = pet;
+        break;
+      }
+    }
+    if (!petInventory.includes(petWon.name)) {
+      petInventory.push(petWon.name);
+      alert(`Você ganhou um pet: ${petWon.name}`);
+    } else {
+      alert(`Você já tem esse pet: ${petWon.name}`);
+    }
+    saveProgress();
+    updateHUD();
+  }
+
+  function renderPetInventory() {
+    petsContainer.innerHTML = "";
+    if (petInventory.length === 0) {
+      petsContainer.innerHTML = "<p>Nenhum pet no inventário.</p>";
+      return;
+    }
+    petInventory.forEach(name => {
+      const pet = pets.find(p => p.name === name);
+      if (!pet) return;
+      const div = document.createElement("div");
+      div.className = "petItem";
+      if (petsEquipped.includes(name)) div.classList.add("equipped");
+      div.title = `${pet.name} (x${pet.multiplier})`;
+      div.innerHTML = `
+        <img src="${pet.image}" alt="${pet.name}">
+        <div class="petCheckmark">✓</div>
+        <div>${Math.round(pet.multiplier*100)}%</div>
+      `;
+      div.onclick = () => toggleEquipPet(name);
+      petsContainer.appendChild(div);
+    });
+  }
+
+  function toggleEquipPet(name) {
+    const isEquipped = petsEquipped.includes(name);
+    if (isEquipped) {
+      petsEquipped = petsEquipped.filter(p => p !== name);
+    } else {
+      if (petsEquipped.length >= MAX_EQUIPPED) {
+        alert(`Você só pode equipar até ${MAX_EQUIPPED} pets.`);
+        return;
+      }
+      petsEquipped.push(name);
+    }
+    saveProgress();
+    updateHUD();
+  }
+
+  function equipBestPets() {
+    const sortedPets = petInventory
+      .map(name => pets.find(p => p.name === name))
+      .filter(Boolean)
+      .sort((a, b) => b.multiplier - a.multiplier);
+    
+    petsEquipped = sortedPets.slice(0, MAX_EQUIPPED).map(p => p.name);
+    saveProgress();
+    updateHUD();
+  }
+
+  equipBestBtn.onclick = equipBestPets;
+
+  function setDirection(dir) {
+    const opposite = { LEFT: "RIGHT", RIGHT: "LEFT", UP: "DOWN", DOWN: "UP" };
+    if (dir !== opposite[direction]) direction = dir;
+  }
+
+  document.addEventListener("keydown", e => {
+    const map = { ArrowLeft: "LEFT", ArrowUp: "UP", ArrowRight: "RIGHT", ArrowDown: "DOWN" };
+    if (map[e.key]) setDirection(map[e.key]);
+  });
+
+  updateHUD();
+  setInterval(draw, 150);
+</script>
+
+</body>
+</html>
